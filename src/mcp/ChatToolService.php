@@ -309,6 +309,7 @@ class ChatToolService
             'executor' => ['id' => (int)$executor->id, 'name' => (string)$executor->shortDisplayName],
             'cms_company_id' => $draft->cms_company_id ? (int)$draft->cms_company_id : null,
             'cms_lead_id' => $draft->cms_lead_id ? (int)$draft->cms_lead_id : null,
+            'cms_deal_id' => $draft->cms_deal_id ? (int)$draft->cms_deal_id : null,
             'cms_user_id' => $draft->cms_user_id ? (int)$draft->cms_user_id : null,
             'source' => $factory->describe($message),
         ];

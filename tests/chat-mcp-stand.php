@@ -134,14 +134,22 @@ try {
     $mark = run('cms_comm_chat_get', ['id' => (int)$chat->id])['messages'];
     check(!empty(end($mark)['prepared']) && end($mark)['ours'] === true, 'The chat shows the reply as ours, prepared by AI.');
 
-    // A task from a message.
+    // A task from a message; the chat of one service gives the task that service, shown in the preview.
+    $service = new \skeeks\cms\models\CmsDeal();
+    $service->loadDefaultValues();
+    $service->setAttributes(['name' => 'Тест чатов MCP: поддержка', 'cms_deal_type_id' => (int)\skeeks\cms\models\CmsDealType::find()->select('id')->scalar(),
+        'cms_company_id' => (int)$company->id, 'is_active' => 1, 'is_periodic' => 0, 'is_auto' => 0, 'start_at' => time(), 'end_at' => time() + 86400 * 30,
+        'amount' => 0, 'currency_code' => 'RUB', 'description' => ''], false);
+    $service->save(false);
+    (new ChatLinks($admin))->link($chat, CrmRecords::DEAL, (int)$service->id);
     $preview = run('cms_comm_chat_task_create', ['cms_comm_message_id' => (int)$first->id]);
-    check($preview['created'] === false && $preview['task']['cms_company_id'] === (int)$company->id && !CmsTask::find()->andWhere(['cms_company_id' => (int)$company->id])->exists(),
-        'Without confirm only the preview.');
+    check($preview['created'] === false && $preview['task']['cms_company_id'] === (int)$company->id && $preview['task']['cms_deal_id'] === (int)$service->id
+        && !CmsTask::find()->andWhere(['cms_company_id' => (int)$company->id])->exists(),
+        'Without confirm only the preview, with the service of the chat.');
     rejects(static fn() => run('cms_comm_chat_task_create', ['cms_comm_message_id' => (int)$first->id, 'confirm' => true], ['cms.communication.read']), 'A task needs cms.task.write.');
     $created = run('cms_comm_chat_task_create', ['cms_comm_message_id' => (int)$first->id, 'name' => 'Перезвонить Ольге', 'confirm' => true]);
     $task = CmsTask::findOne((int)$created['task']['id']);
-    check($task && $task->name === 'Перезвонить Ольге' && (int)$task->cms_company_id === (int)$company->id && mb_strpos((string)$task->description, 'Поставлено ИИ') !== false
+    check($task && $task->name === 'Перезвонить Ольге' && (int)$task->cms_company_id === (int)$company->id && (int)$task->cms_deal_id === (int)$service->id && mb_strpos((string)$task->description, 'Поставлено ИИ') !== false
         && run('cms_comm_chat_get', ['id' => (int)$chat->id])['messages'][0]['tasks'] === [(int)$task->id], 'The task is created and linked to the message.');
 
     // The client history: the day of the group and the message that became a task, both pointing to the chat.
