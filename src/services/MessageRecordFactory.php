@@ -215,13 +215,15 @@ class MessageRecordFactory
 
     /**
      * Lead, company and client of the letter the actor sees. A lead's
-     * company or client counts when the letter has none of its own.
+     * company or client counts when the letter has none of its own. For a
+     * chat message also the chat's one service (chatDeal()), whose company
+     * or client counts last.
      *
-     * @return array lead, company, client: ActiveRecord|null
+     * @return array lead, company, client, deal: ActiveRecord|null
      */
     public function related(CmsCommMessage $message): array
     {
-        $result = ['lead' => null, 'company' => null, 'client' => null];
+        $result = ['lead' => null, 'company' => null, 'client' => null, 'deal' => null];
         $order = [CrmRecords::LEAD => 'lead', CrmRecords::COMPANY => 'company', CrmRecords::CLIENT => 'client'];
         $links = CmsCommLink::find()->andWhere(['cms_comm_message_id' => (int)$message->id])
             ->orderBy(['id' => SORT_ASC])->all();
@@ -253,8 +255,55 @@ class MessageRecordFactory
                 $result['client'] = CmsUser::findOne((int)$lead->cms_user_id);
             }
         }
+        if ($this->isChat($message)) {
+            $result['deal'] = $this->chatDeal($links, $result);
+            if ($result['deal'] && !$result['company'] && !$result['client']) {
+                if ($result['deal']->cms_company_id) {
+                    $result['company'] = CmsCompany::findOne((int)$result['deal']->cms_company_id);
+                } elseif ($result['deal']->cms_user_id) {
+                    $result['client'] = CmsUser::findOne((int)$result['deal']->cms_user_id);
+                }
+            }
+        }
 
         return $result;
+    }
+
+    /**
+     * The service (CmsDeal) of a chat: a support or promotion chat is linked
+     * to its service, and a task from it counts in that service's hours. Only
+     * when the chat (or the message) is linked to exactly one service, the
+     * actor sees it and it belongs to the same client as the task; with
+     * several services nothing is guessed.
+     *
+     * @param CmsCommLink[]|\skeeks\cms\communication\models\CmsCommConversationLink[] $links
+     */
+    private function chatDeal(array $links, array $related): ?CmsDeal
+    {
+        $ids = [];
+        foreach ($links as $link) {
+            if (CrmRecords::typeOfCode((string)$link->model_code) === CrmRecords::DEAL && (int)$link->model_id > 0) {
+                $ids[(int)$link->model_id] = true;
+            }
+        }
+        if (count($ids) !== 1) {
+            return null;
+        }
+        $id = (int)array_key_first($ids);
+        $deal = $this->actor ? CrmRecords::find(CrmRecords::DEAL, $id, $this->actor) : CmsDeal::findOne($id);
+        if (!$deal instanceof CmsDeal) {
+            return null;
+        }
+        $company = $related['company'] ? (int)$related['company']->id : 0;
+        $client = $related['client'] ? (int)$related['client']->id : 0;
+        if ($deal->cms_company_id) {
+            return !$company && !$client || $company === (int)$deal->cms_company_id ? $deal : null;
+        }
+        if ($deal->cms_user_id) {
+            return !$company && (!$client || $client === (int)$deal->cms_user_id) ? $deal : null;
+        }
+
+        return $deal;
     }
 
     public function isChat(CmsCommMessage $message): bool
@@ -274,6 +323,9 @@ class MessageRecordFactory
             $model->description = $this->chatDescription($message, $text, RichTextBehavior::covers($model, 'description'));
             if ($related['lead']) {
                 $model->cms_lead_id = (int)$related['lead']->id;
+            }
+            if ($related['deal'] && $model->hasAttribute('cms_deal_id')) {
+                $model->cms_deal_id = (int)$related['deal']->id;
             }
             if ($related['company']) {
                 $model->cms_company_id = (int)$related['company']->id;

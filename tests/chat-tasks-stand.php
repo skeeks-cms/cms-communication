@@ -9,7 +9,8 @@
  * employee and of a client, "/task" in answer to a message, a mention of the
  * bot, refusals, the bot's answer with the number, the chat hearing about the
  * task's statuses (and not hearing when switched off), "Отправить клиенту"
- * to a chat with the button and the file. Files written to the storage are
+ * to a chat with the button and the file, the chat's one service put into
+ * its tasks (none with two services or a service of another client). Files written to the storage are
  * removed from disk afterwards. No real messenger is called.
  */
 if (getenv('CHAT_TASKS_STAND_TEST') !== 'local') {
@@ -228,6 +229,60 @@ try {
         $thrown = $e->errors;
     }
     check(isset($thrown['recipient']), 'A chat a stand may not write to is refused for the recipient.');
+
+    // The chat's service: a task from a chat linked to exactly one service of the same client gets it
+    // (its time counts in the service's hours); with two services or a service of another client — none.
+    $component->allowedChats = ['testbot:-9003'];
+    $dealType = \skeeks\cms\models\CmsDealType::find()->one();
+    check($dealType !== null, 'The stand has a service type.');
+    $newDeal = static function (string $name, int $companyId) use ($dealType) {
+        $deal = new \skeeks\cms\models\CmsDeal();
+        $deal->loadDefaultValues();
+        $deal->setAttributes(['name' => $name, 'cms_deal_type_id' => (int)$dealType->id, 'cms_company_id' => $companyId, 'is_active' => 1,
+            'is_periodic' => 0, 'is_auto' => 0, 'start_at' => time(), 'end_at' => time() + 86400 * 30, 'amount' => 0, 'currency_code' => 'RUB',
+            'description' => ''], false);
+        $deal->save(false);
+
+        return $deal;
+    };
+    $support = $newDeal('Тест Задачи: поддержка', (int)$company->id);
+    $first3 = $msg('-9003', '1', 'Поправьте, пожалуйста, телефон в шапке', ['9101', 'Анна Клиентова'], null, 'Тест Задачи / поддержка');
+    $supportChat = $first3->conversation;
+    $links = new ChatLinks($admin);
+    $links->link($supportChat, CrmRecords::COMPANY, (int)$company->id);
+    $links->link($supportChat, CrmRecords::DEAL, (int)$support->id);
+    $prefilled = new CmsTask();
+    (new MessageRecordFactory($admin))->prefill($first3, $prefilled);
+    check((int)$prefilled->cms_deal_id === (int)$support->id && (int)$prefilled->cms_company_id === (int)$company->id,
+        'A task from a chat of one service gets the service and the company.');
+    $command3 = $msg('-9003', '2', '/task Поменять телефон в шапке', ['9102', 'Иван Сотрудников']);
+    $row3 = CmsCommChatTask::find()->andWhere(['cms_comm_message_id' => (int)$command3->id])->one();
+    check($row3 && (int)$row3->task->cms_deal_id === (int)$support->id && (int)$row3->task->cms_company_id === (int)$company->id,
+        '/task in a chat of one service makes a task of that service.');
+    $byWindow = (new MessageRecordFactory($admin))->create($first3, CrmRecords::TASK, ['executor_id' => (int)$admin->id, 'created_by' => (int)$admin->id]);
+    check((int)$byWindow->cms_deal_id === (int)$support->id, 'The task saved from the window keeps the service.');
+
+    $seo = $newDeal('Тест Задачи: продвижение', (int)$company->id);
+    $links->link($supportChat, CrmRecords::DEAL, (int)$seo->id);
+    $prefilled = new CmsTask();
+    (new MessageRecordFactory($admin))->prefill($first3, $prefilled);
+    check(!$prefilled->cms_deal_id && (int)$prefilled->cms_company_id === (int)$company->id, 'With two services the task gets none: nothing is guessed.');
+    $command3b = $msg('-9003', '3', '/task Ещё одна правка', ['9102', 'Иван Сотрудников']);
+    $row3b = CmsCommChatTask::find()->andWhere(['cms_comm_message_id' => (int)$command3b->id])->one();
+    check($row3b && !$row3b->task->cms_deal_id, '/task in a chat of two services makes a task without a service.');
+
+    $other = new CmsCompany(['name' => 'Тест Задачи: чужая компания']);
+    $other->save(false);
+    $links->unlink($supportChat, \skeeks\cms\models\CmsDeal::class, (int)$support->id);
+    $links->unlink($supportChat, \skeeks\cms\models\CmsDeal::class, (int)$seo->id);
+    $foreign = $newDeal('Тест Задачи: услуга другой компании', (int)$other->id);
+    $links->link($supportChat, CrmRecords::DEAL, (int)$foreign->id);
+    $prefilled = new CmsTask();
+    (new MessageRecordFactory($admin))->prefill($first3, $prefilled);
+    check(!$prefilled->cms_deal_id && (int)$prefilled->cms_company_id === (int)$company->id, 'A service of another client is not put into the task.');
+    $command3c = $msg('-9003', '4', '/task Правка для чужой услуги', ['9102', 'Иван Сотрудников']);
+    $row3c = CmsCommChatTask::find()->andWhere(['cms_comm_message_id' => (int)$command3c->id])->one();
+    check($row3c && !$row3c->task->cms_deal_id && (int)$row3c->task->cms_company_id === (int)$company->id, '/task still works beside a service of another client.');
 } finally {
     $transaction->rollBack();
     foreach ($storedFiles as $path) {
