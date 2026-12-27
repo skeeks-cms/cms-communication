@@ -17,6 +17,7 @@
  * @var $templates array[] quick reply templates: id, name, html, account (null — any mailbox)
  * @var $sendables array[] things put in with "Прикрепить из…" (MailComposeService::formSendables())
  * @var $noDrafts bool the form keeps no draft (the window "Отправить клиенту")
+ * @var $sendKey string the key of that window (services\SendOnce), empty elsewhere
  * @var $aiMark array|null the opened draft was prepared by AI (services\AiMark)
  * @var $aiTopic skeeks\cms\communication\models\CmsCommTopic|null its mailing topic
  * @var $aiPurpose string|null its services\LetterPurpose
@@ -93,6 +94,7 @@ $personalUrl = (string)\skeeks\cms\backend\helpers\BackendUrlHelper::createByPar
     <?= Html::hiddenInput($name('forward_message_id'), $form->forward_message_id) ?>
     <?= Html::hiddenInput($name('reply_all'), (int)$form->reply_all) ?>
     <?= Html::hiddenInput($name('draft_id'), $form->draft_id, ['data-sx-compose-draft-id' => true]) ?>
+    <?= empty($sendKey) ? '' : Html::hiddenInput(\skeeks\cms\communication\services\SendOnce::FIELD, $sendKey) ?>
     <?php // Whose letter the window writes: a draft handed over meanwhile is neither saved nor sent from it. ?>
     <?= Html::hiddenInput('draft_owner_id', (int)($draftOwnerId ?? \Yii::$app->user->id), ['data-sx-compose-draft-owner' => true]) ?>
     <?php // The version of the draft the window holds: a save or a send after a change elsewhere is refused. ?>

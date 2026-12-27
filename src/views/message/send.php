@@ -10,6 +10,8 @@
  * @var $contacts array[] SendContacts::of()
  * @var $channels array[] channel id => channel, reason, contacts, form
  * @var $active string channel asked for in the URL
+ * @var $window skeeks\cms\communication\send\SendWindowInterface|null the sendable itself, when it chooses channels
+ * @var $problem string|null why it cannot be sent now: no forms then
  */
 
 use skeeks\cms\communication\assets\MailClientAsset;
@@ -28,6 +30,16 @@ foreach ($channels as $id => $item) {
         $byKind[$item['channel']->contactKind()] = $id;
     }
 }
+// A thing with channels of its own opens on the first one the client has a contact for.
+$reachable = array_keys(array_filter($channels, static fn(array $item): bool => !$item['reason'] && $item['contacts']));
+if (isset($channels[$active])) {
+    // Asked for in the address.
+} elseif ($window && $reachable) {
+    $active = $reachable[0];
+} elseif ($window && isset($byKind[SendContacts::EMAIL])) {
+    // Nobody to choose: an address may still be typed.
+    $active = $byKind[SendContacts::EMAIL];
+}
 if (!isset($channels[$active]) || $channels[$active]['reason']) {
     $active = '';
     foreach ($channels as $id => $item) {
@@ -45,7 +57,9 @@ $files = $send->sendable->getSendFiles();
         <div class="sx-send__what">
             <div class="sx-send__title"><?= Html::encode($send->sendable->getSendTitle()) ?></div>
             <div class="sx-send__meta">
-                Личная ссылка «<?= Html::encode($send->sendable->getSendButton()) ?>»<?php if ($files) : ?>
+                <?php if ($window && $window->getSendCopyUrl() !== '') : ?>
+                    <a href="<?= Html::encode($window->getSendCopyUrl()) ?>" target="_blank" rel="noopener"><?= Html::encode(preg_replace('~^https?://~', '', $window->getSendCopyUrl())) ?></a>
+                <?php else : ?>Личная ссылка «<?= Html::encode($send->sendable->getSendButton()) ?>»<?php endif; ?><?php if ($files) : ?>
                     и <?= count($files) > 1 ? 'файлы' : 'файл' ?>:
                     <?php foreach ($files as $file) : ?>
                         <span class="sx-send__file"><?= MailUi::icon('paperclip', 13) ?><?= Html::encode($file->name) ?></span>
@@ -55,6 +69,24 @@ $files = $send->sendable->getSendFiles();
         </div>
     </div>
 
+    <?php if ($window && ($note = $window->getSendNote()) !== null) : ?>
+        <div class="sx-send__note"><?= MailUi::icon('info', 16) ?> <span><?= Html::encode($note) ?></span></div>
+    <?php endif; ?>
+    <?php if ($problem !== null) : ?>
+        <div class="sx-send__unavailable" role="alert"><?= MailUi::icon('info', 16) ?> <span><?= Html::encode($problem) ?></span></div>
+</div>
+        <?php return; ?>
+    <?php endif; ?>
+    <?php if ($window && !$reachable) : ?>
+        <div class="sx-send__section" data-sx-send-copy>
+            <div class="sx-send__note"><?= MailUi::icon('info', 16) ?> <span><?= Html::encode($contacts
+                ? 'Чат не подключён, почты нет: в CRM только телефон. Позвоните или напишите сами, текст ниже можно скопировать.'
+                : 'В CRM нет ни чата, ни почты, ни телефона клиента. Введите почту ниже или скопируйте текст и отправьте сами.') ?></span></div>
+            <textarea class="sx-send-form__textarea" rows="6" readonly aria-label="Текст для клиента" data-sx-send-copy-text><?= Html::encode($send->sendable->getSendText()."\n\n".$window->getSendCopyUrl()) ?></textarea>
+            <button type="button" class="btn btn-default" data-sx-send-copy-button>Скопировать текст</button>
+        </div>
+    <?php endif; ?>
+    <?php if (!$window || $contacts) : ?>
     <div class="sx-send__section">
         <div class="sx-send__label">Кому отправить</div>
         <?php if ($contacts) : ?>
@@ -80,6 +112,7 @@ $files = $send->sendable->getSendFiles();
             <div class="sx-send__empty">У клиента в CRM нет email и телефонов. Введите адрес или номер ниже.</div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <div class="sx-send__tabs" role="tablist">
         <?php foreach ($channels as $id => $item) : ?>

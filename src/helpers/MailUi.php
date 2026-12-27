@@ -181,7 +181,7 @@ class MailUi
         $component = \Yii::$app->has('communication') ? \Yii::$app->communication : null;
         $result = [];
         foreach ($component ? array_keys((array)$component->sendables) : [] as $type) {
-            if ($source = $component->getSendableSource((string)$type)) {
+            if (($source = $component->getSendableSource((string)$type)) && !$source instanceof \skeeks\cms\communication\send\SendWindowOnlyInterface) {
                 $result[] = ['type' => (string)$type, 'title' => $source->title()];
             }
         }
