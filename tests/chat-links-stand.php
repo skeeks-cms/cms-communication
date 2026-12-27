@@ -153,6 +153,20 @@ try {
     check(CmsCommMessage::find()->andWhere(['cms_comm_conversation_id' => (int)$annaChat->id, 'direction' => 'out'])->andWhere(['like', 'body_text', 'Чат подключён'])->exists(),
         'The person is greeted.');
     check(ChatIdentities::acceptInvite($anna, $connection, (string)$invite['token']->token) === null, 'An invitation works once.');
+    // An invitation with words of its own.
+    $own = ChatIdentities::invite($connection, CrmRecords::LEAD, (int)$lead->id, null, '  Заявка у нас.  ');
+    $start->payload = (string)$own['token']->token;
+    $ingest->applyEvent($start);
+    check(CmsCommMessage::find()->andWhere(['cms_comm_conversation_id' => (int)$annaChat->id, 'direction' => 'out'])->select('body_text')->orderBy(['id' => SORT_DESC])->limit(1)->scalar() === 'Заявка у нас.',
+        'The bot greets in the words of the invitation.');
+    $of = \skeeks\cms\communication\chat\Invitations::of(CrmRecords::LEAD, (int)$lead->id);
+    check($of === [FakeMessengerDriver::title() => true] && \skeeks\cms\communication\chat\Invitations::opened([(int)$own['token']->id, 0]) === [(int)$own['token']->id => true],
+        'What has become of the invitations made by the site.');
+    $component->botReceive = true;
+    $issued = \skeeks\cms\communication\chat\Invitations::issue($siteId, CrmRecords::LEAD, (int)$lead->id);
+    check(!in_array('testbot', array_column($issued, 'channel'), true), 'A messenger without links is not offered, and no key is made for it.');
+    $component->botReceive = false;
+    check(\skeeks\cms\communication\chat\Invitations::issue($siteId, CrmRecords::LEAD, (int)$lead->id) === [], 'An installation that receives nothing invites nobody.');
 
     // The person's own phone links them to the record with that phone.
     $ivan = new BotEvent(BotEvent::MESSAGE, '8001', 'private');

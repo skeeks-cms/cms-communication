@@ -18,7 +18,7 @@ use skeeks\cms\communication\send\SendException;
 /**
  * Bot events that tell who the person is (chat\ChatIdentities):
  * - a start with an invitation key links the person to the record of the
- *   key and greets them;
+ *   key and greets them, in the words of the invitation when it has its own;
  * - the person's own phone ("Поделиться номером", verified by the driver)
  *   links them to the one lead, company or client with that phone;
  * - a new private chat of a person already linked gets the same records.
@@ -39,10 +39,11 @@ class ChatIdentityHandler implements BotEventHandlerInterface
         }
 
         if ($event->type === BotEvent::STARTED && $event->payload !== null && $event->payload !== '') {
-            if (ChatIdentities::acceptInvite($identity, $context->connection, $event->payload, $conversation)) {
+            $greeting = null;
+            if (ChatIdentities::acceptInvite($identity, $context->connection, $event->payload, $conversation, $greeting)) {
                 $context->handled = true;
                 try {
-                    BotSend::queue($conversation, self::GREETING, ['sign' => false]);
+                    BotSend::queue($conversation, $greeting ?? self::GREETING, ['sign' => false]);
                 } catch (SendException $e) {
                     // A stand or a chat the bot may not write to: linking is enough.
                 }

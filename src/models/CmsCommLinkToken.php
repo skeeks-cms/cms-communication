@@ -27,6 +27,7 @@ use yii\db\ActiveRecord;
  * @property string      $purpose
  * @property string|null $model_code
  * @property int|null    $model_id
+ * @property string|null $greeting what the bot says to who has opened the link; null — the usual words
  * @property int         $expires_at
  * @property int|null    $used_at
  * @property int|null    $used_identity_id
@@ -34,6 +35,7 @@ use yii\db\ActiveRecord;
 class CmsCommLinkToken extends ActiveRecord
 {
     public const PURPOSE_LINK_RECORD = 'link_record';
+    public const GREETING_LENGTH = 500;
 
     public static function tableName()
     {

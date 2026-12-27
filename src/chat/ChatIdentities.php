@@ -126,10 +126,14 @@ class ChatIdentities
     /**
      * An invitation of a record to a bot: a one-time key and the link that
      * opens the bot with it. The key carries no personal data.
+     * $greeting — what the bot says to the person who opens it, instead of the
+     * usual words (ChatIdentityHandler::GREETING): whoever invites knows what
+     * the person is waiting for. The link may be passed on, so no contents of
+     * the record go there.
      *
      * @return array{token: CmsCommLinkToken, url: string|null}
      */
-    public static function invite(CmsCommConnection $connection, string $type, int $id, ?int $by): array
+    public static function invite(CmsCommConnection $connection, string $type, int $id, ?int $by, ?string $greeting = null): array
     {
         if (!in_array($type, [CrmRecords::LEAD, CrmRecords::COMPANY, CrmRecords::CLIENT], true)) {
             throw new \DomainException('Пригласить можно контакт сделки, компании или клиента.');
@@ -144,6 +148,9 @@ class ChatIdentities
             'expires_at' => time() + self::INVITE_DAYS * 86400,
             'created_by' => $by,
         ]);
+        if ($greeting !== null && trim($greeting) !== '') {
+            $token->greeting = mb_substr(trim($greeting), 0, CmsCommLinkToken::GREETING_LENGTH);
+        }
         $token->save(false);
 
         return ['token' => $token, 'url' => Bots::driver($connection)->startLink((string)$token->token)];
@@ -153,9 +160,11 @@ class ChatIdentities
      * The person opened an invitation: the key is used once, the person and
      * their private chats become the record's.
      *
+     * @param string|null $greeting is set to the words of the invitation, null — the usual ones
+     *
      * @return string|null the type of the record linked, null — the key is unknown or used
      */
-    public static function acceptInvite(CmsCommIdentity $identity, CmsCommConnection $connection, string $key, ?CmsCommConversation $chat = null): ?string
+    public static function acceptInvite(CmsCommIdentity $identity, CmsCommConnection $connection, string $key, ?CmsCommConversation $chat = null, ?string &$greeting = null): ?string
     {
         $token = CmsCommLinkToken::find()->andWhere(['token' => $key, 'purpose' => CmsCommLinkToken::PURPOSE_LINK_RECORD])->one();
         if (!$token || !$token->isUsable() || ($token->cms_comm_connection_id && (int)$token->cms_comm_connection_id !== (int)$connection->id)
@@ -167,6 +176,7 @@ class ChatIdentities
         if (!$class || !$class::findOne((int)$token->model_id)) {
             return null;
         }
+        $greeting = $token->hasAttribute('greeting') && (string)$token->greeting !== '' ? (string)$token->greeting : null;
         $token->used_at = time();
         $token->used_identity_id = (int)$identity->id;
         $token->save(false, ['used_at', 'used_identity_id']);
