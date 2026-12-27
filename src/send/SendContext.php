@@ -37,6 +37,9 @@ final class SendContext
     /** Employee who sends. */
     public User $user;
 
+    /** The text the client will get, as the employee has left it (HTML for mail). Empty — the channel has not told it. */
+    public string $text = '';
+
     /** Personal URL returned by createSendLink(). */
     public string $url = '';
 

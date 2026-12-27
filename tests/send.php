@@ -291,7 +291,8 @@ $chosen = new class(1) extends SampleSendable implements \skeeks\cms\communicati
     public array $own = ['nope', 'email'];
     public function getSendChannels(): array { return $this->own; }
     public function getSendProblem(): ?string { return $this->problem; }
-    public function getSendNote(): ?string { return null; }
+    public function getSendNotes(): array { return []; }
+    public function getSendByHand(): ?array { return null; }
     public function getSendCopyUrl(): string { return 'https://example.test/'; }
 };
 sendExpect(array_keys($sends->channels($chosen)) === ['email'], 'A document with a list goes only by it.');

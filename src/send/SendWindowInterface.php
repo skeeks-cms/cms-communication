@@ -24,8 +24,19 @@ interface SendWindowInterface
     /** Why it cannot be sent now, shown instead of the forms; null — it can. Asked when the window opens and before sending: may take a few seconds. */
     public function getSendProblem(): ?string;
 
-    /** A line for the employee above the forms: e.g. that it has been sent already, when and by whom. Null — nothing. */
-    public function getSendNote(): ?string;
+    /**
+     * Lines for the employee above the forms: that it has been sent already, when and by whom, what the sending will start.
+     *
+     * @return string[]
+     */
+    public function getSendNotes(): array;
+
+    /**
+     * «Передал сам»: the employee has passed the copied text on in his own way and says so. `url` gets a POST and returns to the window. Null — nothing is to be marked.
+     *
+     * @return array{label: string, url: string, confirm: string}|null
+     */
+    public function getSendByHand(): ?array;
 
     /** The address the client will open: shown to the employee to check, and put under the text to copy when there is no channel. Empty — a personal link, made only when it is sent. */
     public function getSendCopyUrl(): string;

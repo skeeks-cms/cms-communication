@@ -69,9 +69,9 @@ $files = $send->sendable->getSendFiles();
         </div>
     </div>
 
-    <?php if ($window && ($note = $window->getSendNote()) !== null) : ?>
+    <?php foreach ($window ? $window->getSendNotes() : [] as $note) : ?>
         <div class="sx-send__note"><?= MailUi::icon('info', 16) ?> <span><?= Html::encode($note) ?></span></div>
-    <?php endif; ?>
+    <?php endforeach; ?>
     <?php if ($problem !== null) : ?>
         <div class="sx-send__unavailable" role="alert"><?= MailUi::icon('info', 16) ?> <span><?= Html::encode($problem) ?></span></div>
 </div>
@@ -82,8 +82,13 @@ $files = $send->sendable->getSendFiles();
             <div class="sx-send__note"><?= MailUi::icon('info', 16) ?> <span><?= Html::encode($contacts
                 ? 'Чат не подключён, почты нет: в CRM только телефон. Позвоните или напишите сами, текст ниже можно скопировать.'
                 : 'В CRM нет ни чата, ни почты, ни телефона клиента. Введите почту ниже или скопируйте текст и отправьте сами.') ?></span></div>
-            <textarea class="sx-send-form__textarea" rows="6" readonly aria-label="Текст для клиента" data-sx-send-copy-text><?= Html::encode($send->sendable->getSendText()."\n\n".$window->getSendCopyUrl()) ?></textarea>
+            <textarea class="sx-send-form__textarea" rows="9" readonly aria-label="Текст для клиента" data-sx-send-copy-text><?= Html::encode($send->sendable->getSendText()."\n\n".$window->getSendCopyUrl()) ?></textarea>
             <button type="button" class="btn btn-default" data-sx-send-copy-button>Скопировать текст</button>
+            <?php if ($hand = $window->getSendByHand()) : ?>
+                <?= Html::beginForm($hand['url'], 'post', ['class' => 'sx-send__hand']) ?>
+                    <button type="submit" class="btn btn-primary" onclick="return confirm(<?= Html::encode(\yii\helpers\Json::htmlEncode($hand['confirm'])) ?>)"><?= Html::encode($hand['label']) ?></button>
+                <?= Html::endForm() ?>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
     <?php if (!$window || $contacts) : ?>

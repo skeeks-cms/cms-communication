@@ -692,6 +692,7 @@ class MailComposeService
         $context = new SendContext($type, $id, 'email', $recipient, $this->user);
         $context->campaignId = $form->cms_comm_campaign_id ? (int)$form->cms_comm_campaign_id : null;
         $context->aiMark = is_array($form->aiMark) ? $form->aiMark : null;
+        $context->text = (string)$form->body_html;
         $context->record = $this->recipientRecord($form);
         if ($context->record) {
             $context->recipientName = CrmRecords::name($context->record);
