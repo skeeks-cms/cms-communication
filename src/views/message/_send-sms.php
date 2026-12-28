@@ -22,6 +22,7 @@ $id = 'sx-send-sms-'.substr(md5(uniqid('', true)), 0, 6);
 <form class="sx-compose sx-send-form" data-sx-send-form action="<?= Html::encode(Url::to(['send'])) ?>" method="post" novalidate
       data-optout-url="<?= Html::encode(Url::to(['optout'])) ?>">
     <?= Html::hiddenInput(\Yii::$app->request->csrfParam, \Yii::$app->request->csrfToken) ?>
+    <?= $request->key === '' ? '' : Html::hiddenInput(\skeeks\cms\communication\services\SendOnce::FIELD, $request->key) ?>
     <?= Html::hiddenInput('sendable', $request->ref()) ?>
     <?= Html::hiddenInput('channel', 'sms') ?>
     <?= Html::hiddenInput('record', SendService::recordRefOf($request->record)) ?>

@@ -28,7 +28,9 @@ use skeeks\cms\communication\services\MailboxActions;
 use skeeks\cms\communication\services\MailTemplates;
 use skeeks\cms\communication\services\MessageSorting;
 use skeeks\cms\communication\send\SendException;
+use skeeks\cms\communication\send\SendWindowInterface;
 use skeeks\cms\communication\services\SendContacts;
+use skeeks\cms\communication\services\SendOnce;
 use skeeks\cms\communication\services\SendService;
 use skeeks\cms\grid\DateTimeColumnData;
 use skeeks\cms\rbac\CmsManager;
@@ -1214,13 +1216,14 @@ class AdminCmsCommMessageController extends BackendModelStandartController
                 if (!$form->validate()) {
                     return ['success' => false, 'errors' => $form->getFirstErrors()];
                 }
-                $message = $service->queue($form);
+                // From the window "Отправить клиенту": a repeat of the same window makes no second letter.
+                [$message, $repeated] = SendOnce::run((int)\Yii::$app->user->id, (string)\Yii::$app->request->post(SendOnce::FIELD), static fn() => $service->queue($form));
                 // The letter is on its way: its draft goes. Files the letter took stay with the letter.
                 if ($locked) {
                     MailDrafts::delete($locked);
                 }
 
-                return ['success' => true, 'id' => (int)$message->id];
+                return ['success' => true, 'id' => (int)$message->id] + ($repeated ? ['repeated' => true, 'message' => self::repeatedText($message)] : []);
             };
             if ($draftId && $this->postedVersion() === null) {
                 return ['success' => false, 'errors' => ['to' => self::OLD_WINDOW_TEXT.' Письмо не отправлено.']];
@@ -1302,6 +1305,12 @@ class AdminCmsCommMessageController extends BackendModelStandartController
             : $this->render('@skeeks/cms/communication/views/message/compose', ['params' => $params]);
     }
 
+    /** The same window has been sent already (SendOnce): what became of its message. */
+    private static function repeatedText(\skeeks\cms\communication\models\CmsCommMessage $message): string
+    {
+        return 'Второй раз не отправляем: сообщение уже создано, его состояние — «'.$message->statusName.'»';
+    }
+
     /**
      * "Отправить клиенту": the client's contacts, the channels with their
      * forms (mail is the letter form with the sendable put in, it posts to
@@ -1316,9 +1325,12 @@ class AdminCmsCommMessageController extends BackendModelStandartController
             \Yii::$app->response->format = Response::FORMAT_JSON;
             try {
                 $send = $service->request((string)$request->post('sendable'), (array)$request->post());
-                $message = $service->send($send);
+                [$message, $repeated] = SendOnce::run((int)\Yii::$app->user->id, (string)$request->post(SendOnce::FIELD), static fn() => $service->send($send));
             } catch (SendException $e) {
                 return ['success' => false, 'errors' => $e->errors];
+            }
+            if ($repeated) {
+                return ['success' => true, 'id' => (int)$message->id, 'repeated' => true, 'message' => self::repeatedText($message)];
             }
             $channel = \Yii::$app->communication->getChannel($send->channel);
 
@@ -1331,8 +1343,11 @@ class AdminCmsCommMessageController extends BackendModelStandartController
             throw new NotFoundHttpException($e->getMessage());
         }
         $contacts = $service->contacts($send->sendable, $send->record);
+        $window = $send->sendable instanceof SendWindowInterface ? $send->sendable : null;
+        $problem = $window ? $window->getSendProblem() : null;
+        $send->key = SendOnce::key();
         $channels = [];
-        foreach (\Yii::$app->communication->getChannels() as $id => $channel) {
+        foreach ($problem === null ? $service->channels($send->sendable) : [] as $id => $channel) {
             $reason = $channel->unavailableReason(\Yii::$app->user->identity, $send->siteId);
             $send->channel = $id;
             $channels[$id] = [
@@ -1348,6 +1363,8 @@ class AdminCmsCommMessageController extends BackendModelStandartController
             'send' => $send,
             'contacts' => $contacts,
             'channels' => $channels,
+            'window' => $window,
+            'problem' => $problem,
             'active' => (string)$request->get('channel'),
         ]);
     }

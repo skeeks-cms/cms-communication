@@ -2609,6 +2609,36 @@ a.sx-letter__mark:focus {
     margin-top: 14px;
 }
 
+.sx-send__note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: var(--sx-radius-sm, 6px);
+    background: var(--sx-color-surface-muted, #f4f6f8);
+    font-size: 14px;
+}
+
+.sx-send__note svg,
+.sx-send__unavailable svg {
+    flex: none;
+    margin-top: 2px;
+}
+
+[data-sx-send-copy] .sx-send__note {
+    margin-top: 0;
+}
+
+[data-sx-send-copy] textarea {
+    margin: 12px 0 8px;
+}
+
+.sx-send__hand {
+    display: inline-block;
+    margin-left: 8px;
+}
+
 .sx-send__tabs {
     display: flex;
     gap: 4px;

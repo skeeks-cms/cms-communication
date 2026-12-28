@@ -23,6 +23,7 @@ $files = $request->sendable->getSendFiles();
 ?>
 <form class="sx-compose sx-send-form" data-sx-send-form action="<?= Html::encode(Url::to(['send'])) ?>" method="post" novalidate>
     <?= Html::hiddenInput(\Yii::$app->request->csrfParam, \Yii::$app->request->csrfToken) ?>
+    <?= $request->key === '' ? '' : Html::hiddenInput(\skeeks\cms\communication\services\SendOnce::FIELD, $request->key) ?>
     <?= Html::hiddenInput('sendable', $request->ref()) ?>
     <?= Html::hiddenInput('channel', 'chat') ?>
     <?= Html::hiddenInput('record', SendService::recordRefOf($request->record)) ?>

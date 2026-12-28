@@ -77,6 +77,7 @@ class ChatSendChannel implements SendChannelInterface
         $context = new SendContext($request->type, $request->id, self::CHANNEL, (string)$conversation->id, $request->user);
         $context->record = $request->record;
         $context->recipientName = $conversation->asText();
+        $context->text = $text;
 
         $transaction = \Yii::$app->db->beginTransaction();
         try {

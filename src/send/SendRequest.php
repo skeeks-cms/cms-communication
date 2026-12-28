@@ -41,6 +41,9 @@ final class SendRequest
     /** The card the window was opened from: its contacts first, the message lands in its feed. */
     public ?ActiveRecord $record = null;
 
+    /** The key of the window (services\SendOnce): the forms carry it back, one window sends once. */
+    public string $key = '';
+
     /** Client IP of the web request, kept with SMS sent by a job. */
     public string $userIp = '';
 

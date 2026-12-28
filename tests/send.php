@@ -32,6 +32,7 @@ use skeeks\cms\communication\send\SendException;
 use skeeks\cms\communication\send\SmsSendChannel;
 use skeeks\cms\communication\services\LinkChecks;
 use skeeks\cms\communication\services\SendContacts;
+use skeeks\cms\communication\services\SendOnce;
 use skeeks\cms\communication\services\SendService;
 use skeeks\cms\communication\tests\SampleSendable;
 use skeeks\cms\communication\tests\SampleSendableSource;
@@ -259,5 +260,51 @@ Yii::$app->communication->linkCheckNetworks = ['95.31.0.0/16'];
 sendExpect(LinkChecks::reason($now - 600, '95.31.18.1', $chrome, [], $now) === LinkChecks::REASON_NETWORK, 'The site may add networks.');
 Yii::$app->communication->linkCheckNetworks = [];
 sendExpect(LinkChecks::reasonName(LinkChecks::REASON_EARLY) !== LinkChecks::REASON_EARLY, 'Reasons have names for people.');
+
+// One window sends once (SendOnce): a repeat gets the message that is there, a refusal leaves the key free, a form without a key works as before.
+$db->createCommand()->createTable('cms_comm_send_once', ['id' => 'pk', 'created_at' => 'integer', 'cms_user_id' => 'integer', 'send_key' => 'string', 'cms_comm_message_id' => 'integer', 'UNIQUE (cms_user_id, send_key)'])->execute();
+$key = SendOnce::key();
+$made = 0;
+$make = static function () use (&$made, $user): CmsCommMessage {
+    ++$made;
+    $message = new CmsCommMessage(['cms_site_id' => 1, 'cms_comm_conversation_id' => 1, 'channel' => 'email', 'direction' => CmsCommMessage::DIRECTION_OUT, 'status' => CmsCommMessage::STATUS_QUEUED, 'external_id' => 'once-'.$made, 'message_at' => time()]);
+    $message->save(false);
+    return $message;
+};
+try {
+    SendOnce::run(1, $key, static function () { throw new SendException(['recipient' => 'Нет такого.']); });
+    sendExpect(false, 'The refusal of a channel must come through.');
+} catch (SendException $e) {
+}
+[$one, $repeated] = SendOnce::run(1, $key, $make);
+sendExpect(!$repeated && $made === 1, 'After a refusal the same window sends.');
+[$two, $repeated] = SendOnce::run(1, $key, $make);
+sendExpect($repeated && $made === 1 && (int)$two->id === (int)$one->id, 'The same window sends once.');
+sendExpect(SendOnce::run(2, $key, $make)[1] === false && SendOnce::run(1, SendOnce::key(), $make)[1] === false && $made === 3, 'Another employee and another window are not in the way.');
+sendExpect(SendOnce::run(1, '', $make)[1] === false && SendOnce::run(1, 'x', $make)[1] === false && $made === 5, 'A form without a key sends as before.');
+
+// Channels: all of them for an ordinary document, its own list and order for one that has it.
+$sends = new SendService($user, 1);
+sendExpect(array_keys($sends->channels(new SampleSendable(1))) === ['email', 'sms'], 'An ordinary document goes by every channel.');
+$chosen = new class(1) extends SampleSendable implements \skeeks\cms\communication\send\SendWindowInterface {
+    public ?string $problem = null;
+    public array $own = ['nope', 'email'];
+    public function getSendChannels(): array { return $this->own; }
+    public function getSendProblem(): ?string { return $this->problem; }
+    public function getSendNotes(): array { return []; }
+    public function getSendByHand(): ?array { return null; }
+    public function getSendCopyUrl(): string { return 'https://example.test/'; }
+};
+sendExpect(array_keys($sends->channels($chosen)) === ['email'], 'A document with a list goes only by it.');
+foreach ([[['email'], null, 'channel'], [['sms'], 'Ещё не готово.', 'sendable']] as [$chosen->own, $chosen->problem, $field]) {
+    $asked = new \skeeks\cms\communication\send\SendRequest('sample', 1, $chosen, $user, 1);
+    $asked->channel = 'sms';
+    try {
+        $sends->send($asked);
+        sendExpect(false, 'It must be refused past the window too.');
+    } catch (SendException $e) {
+        sendExpect(isset($e->errors[$field]), 'The refusal names its place: '.json_encode($e->errors, JSON_UNESCAPED_UNICODE));
+    }
+}
 
 echo "OK: send\n";

@@ -1746,6 +1746,12 @@
         }
     }
 
+    /** The answer is lost, so is the outcome. A form with the key of its window may be sent again: a second message is never made. */
+    function lostAnswer($form) {
+        return $form.find('[name="send_key"]').length
+            ? 'Ответ не пришёл, и неизвестно, ушло ли сообщение. Нажмите «Отправить» ещё раз: если оно уже ушло, второго не будет.' : '';
+    }
+
     function sendCompose($form) {
         var $send = $form.find('[data-sx-compose-send]');
         if ($send.prop('disabled')) {
@@ -1778,11 +1784,14 @@
                     return;
                 }
                 applyMainCounters(response.counters);
+                if (response.repeated) {
+                    notify('success', response.message);
+                }
                 afterSent($form, response);
             }).fail(function () {
                 $form.find('[data-sx-compose-status]').text('');
                 resume();
-                notify('error', 'Письмо не отправлено: ошибка на сервере. Попробуйте ещё раз.');
+                notify('error', lostAnswer($form) || 'Письмо не отправлено: ошибка на сервере. Попробуйте ещё раз.');
             });
         });
     }
@@ -2790,6 +2799,21 @@
             .closest('.sx-compose__row').removeClass('has-error');
     });
 
+    /** No channel to send by: the text for the employee to pass on himself. */
+    $(document).on('click', '[data-sx-send-copy-button]', function () {
+        var field = $(this).closest('[data-sx-send-copy]').find('[data-sx-send-copy-text]').get(0);
+        var old = function () {
+            field.select();
+            return document.execCommand('copy') ? Promise.resolve() : Promise.reject();
+        };
+        (navigator.clipboard && window.isSecureContext ? navigator.clipboard.writeText(field.value).catch(old) : old()).then(function () {
+            notify('success', 'Текст скопирован');
+        }, function () {
+            field.select();
+            notify('error', 'Не удалось скопировать. Текст выделен: нажмите Ctrl+C.');
+        });
+    });
+
     $(document).on('submit', '[data-sx-send-form]', function (e) {
         e.preventDefault();
         var $form = $(this);
@@ -2818,7 +2842,7 @@
         }).fail(function () {
             $form.find('[data-sx-send-status]').text('');
             $submit.prop('disabled', false);
-            notify('error', 'Не отправлено: ошибка на сервере. Попробуйте ещё раз.');
+            notify('error', lostAnswer($form) || 'Не отправлено: ошибка на сервере. Попробуйте ещё раз.');
         });
     });
 

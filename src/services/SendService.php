@@ -10,9 +10,11 @@ namespace skeeks\cms\communication\services;
 use skeeks\cms\communication\models\CmsCommLink;
 use skeeks\cms\communication\models\CmsCommMessage;
 use skeeks\cms\communication\send\SendableInterface;
+use skeeks\cms\communication\send\SendChannelInterface;
 use skeeks\cms\communication\send\SendException;
 use skeeks\cms\communication\send\SendFile;
 use skeeks\cms\communication\send\SendRequest;
+use skeeks\cms\communication\send\SendWindowInterface;
 use skeeks\cms\models\CmsStorageFile;
 use skeeks\cms\models\User;
 use yii\db\ActiveRecord;
@@ -132,6 +134,18 @@ class SendService
         return (new SendContacts($this->user))->of($this->records($sendable, $record));
     }
 
+    /** @return SendChannelInterface[] channel id => channel the sendable may go by, in its own order (SendWindowInterface) or all of them */
+    public function channels(SendableInterface $sendable): array
+    {
+        $all = \Yii::$app->communication->getChannels();
+        if (!$sendable instanceof SendWindowInterface) {
+            return $all;
+        }
+        $own = array_fill_keys($sendable->getSendChannels(), true);
+
+        return array_replace(array_intersect_key($own, $all), array_intersect_key($all, $own));
+    }
+
     /**
      * Sends through the channel of the request.
      *
@@ -140,11 +154,14 @@ class SendService
     public function send(SendRequest $request): CmsCommMessage
     {
         $channel = \Yii::$app->communication->getChannel($request->channel);
-        if (!$channel) {
+        if (!$channel || !isset($this->channels($request->sendable)[$request->channel])) {
             throw new SendException(['channel' => 'Выберите, как отправить.']);
         }
         if ($reason = $channel->unavailableReason($this->user, $this->siteId)) {
             throw new SendException(['channel' => $reason]);
+        }
+        if ($request->sendable instanceof SendWindowInterface && ($problem = $request->sendable->getSendProblem()) !== null) {
+            throw new SendException(['sendable' => $problem]);
         }
         // From a company or a person card: «Свои сделки» and "edit" send only within their deal (core CrmAccess).
         $record = $request->record;

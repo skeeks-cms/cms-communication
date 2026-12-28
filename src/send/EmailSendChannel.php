@@ -66,6 +66,7 @@ class EmailSendChannel implements SendChannelInterface
             'sendables' => $service->formSendables($form),
             // The window keeps no draft: the sendable is its subject.
             'noDrafts' => true,
+            'sendKey' => $request->key,
         ]);
     }
 
