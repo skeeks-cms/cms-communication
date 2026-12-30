@@ -36,6 +36,8 @@ class FakeMessengerDriver extends MessengerDriver
     /** @var array chat id => ['title' => …, 'photo' => …] */
     public static array $chats = [];
     public static int $nextId = 500;
+    /** Longest text under a file; 0 — a text and a file go separately. */
+    public static int $captionLimit = 0;
     /** @var array reactions the bot put: [chat, message, emoji|null] */
     public static array $reacted = [];
 
@@ -59,6 +61,7 @@ class FakeMessengerDriver extends MessengerDriver
         self::$chats = [];
         self::$members = [];
         self::$nextId = 500;
+        self::$captionLimit = 0;
         self::$reacted = [];
     }
 
@@ -78,6 +81,11 @@ class FakeMessengerDriver extends MessengerDriver
     public function textLimit(): int
     {
         return 50;
+    }
+
+    public function captionLimit(): int
+    {
+        return self::$captionLimit;
     }
 
     public function chatInterval(string $chatType): float

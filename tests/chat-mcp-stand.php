@@ -134,6 +134,52 @@ try {
     $mark = run('cms_comm_chat_get', ['id' => (int)$chat->id])['messages'];
     check(!empty(end($mark)['prepared']) && end($mark)['ours'] === true, 'The chat shows the reply as ours, prepared by AI.');
 
+    // Files and a message without the signature: a post of a channel.
+    $upload = static function (string $bytes, string $name) {
+        return (int)run('cms_storage_file_upload', ['base64' => base64_encode($bytes), 'filename' => $name])['id'];
+    };
+    $png = $upload(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), 'post.png');
+    $mp4 = $upload("\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41\x00\x00\x00\x08free".random_bytes(64), 'ролик.mp4');
+    $stored = array_map(static fn($id) => \skeeks\cms\models\CmsStorageFile::findOne($id)->rootSrc, [$png, $mp4]);
+    FakeMessengerDriver::$sent = [];
+    FakeMessengerDriver::$captionLimit = 100;
+    $post = ['id' => (int)$chat->id, 'text' => 'Новость студии', 'file_ids' => [$png, $mp4], 'sign' => false];
+    $checked = run('cms_comm_chat_reply_check', $post);
+    check($checked['ok'] && $checked['signed'] === false && $checked['preview']['text'] === 'Новость студии'
+        && array_column($checked['preview']['files'], 'mime') === ['image/png', 'video/mp4'] && mb_strpos($checked['preview']['layout'], 'одним сообщением') !== false,
+        'The check of a post: no signature, the files with their real types, a caption: '.json_encode($checked, JSON_UNESCAPED_UNICODE));
+    foreach ([['sign' => true], ['file_ids' => [$mp4, $png]], ['file_ids' => []]] as $i => $change) {
+        $changed = run('cms_comm_chat_reply_send', $change + $post + ['check_token' => $checked['check_token'], 'idempotency_key' => 'chat-post-000'.$i, 'confirm' => true]);
+        check($changed['sent'] === false && $changed['problems'][0]['reason'] === 'changed_after_check', 'Another signature or other files are refused.');
+    }
+    $sent = run('cms_comm_chat_reply_send', $post + ['check_token' => $checked['check_token'], 'idempotency_key' => 'chat-post-0009', 'confirm' => true]);
+    $message = CmsCommMessage::findOne((int)$sent['cms_comm_message_id']);
+    check($message->body_text === 'Новость студии' && (int)$message->sent_by_user_id === (int)$admin->id && $message->prepared_by === 'ai' && count($message->files) === 2,
+        'The CRM keeps who sent a message without a signature.');
+    [$state, $error] = \skeeks\cms\communication\bot\BotSend::deliver((int)$message->id);
+    check($state === 'sent' && count(FakeMessengerDriver::$sent) === 2 && FakeMessengerDriver::$sent[0]['text'] === 'Новость студии' && FakeMessengerDriver::$sent[0]['file'] === 'post.png'
+        && FakeMessengerDriver::$sent[1]['text'] === '' && FakeMessengerDriver::$sent[1]['file'] === 'ролик.mp4', 'The text goes under the first file, the video after it: '.$error);
+    FakeMessengerDriver::$sent = [];
+    FakeMessengerDriver::$captionLimit = 5;
+    $checked = run('cms_comm_chat_reply_check', ['file_ids' => [$png]] + $post);
+    check(mb_strpos($checked['preview']['layout'], 'Сначала текст') === 0, 'A long text goes before the file.');
+    $sent = run('cms_comm_chat_reply_send', ['file_ids' => [$png]] + $post + ['check_token' => $checked['check_token'], 'idempotency_key' => 'chat-post-0010', 'confirm' => true]);
+    \skeeks\cms\communication\bot\BotSend::deliver((int)$sent['cms_comm_message_id']);
+    check(array_column(FakeMessengerDriver::$sent, 'file') === [null, 'post.png'] && FakeMessengerDriver::$sent[0]['text'] === 'Новость студии', 'And it is delivered so, nothing is lost.');
+    $only = run('cms_comm_chat_reply_check', ['id' => (int)$chat->id, 'file_ids' => [$png], 'sign' => false]);
+    check($only['ok'] && $only['preview']['text'] === '', 'A file without a text.');
+    $svg = $upload('<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'x.png');
+    $stored[] = \skeeks\cms\models\CmsStorageFile::findOne($svg)->rootSrc;
+    foreach ([[$svg], [999999999], range(1, 11)] as $ids) {
+        check(in_array('attachment', array_column(run('cms_comm_chat_reply_check', ['file_ids' => $ids] + $post)['problems'], 'reason'), true), 'A page, an unknown file and too many files are refused.');
+    }
+    \skeeks\cms\models\CmsStorageFile::updateAll(['created_by' => (int)$worker->id], ['id' => $png]);
+    check(!run('cms_comm_chat_reply_check', $post)['ok'], 'A file of another employee is refused.');
+    foreach ($message->files as $file) {
+        $stored[] = $file->storageFile->rootSrc;
+    }
+    array_map(static fn($p) => is_file((string)$p) && unlink($p), $stored);
+
     // A task from a message; the chat of one service gives the task that service, shown in the preview.
     $service = new \skeeks\cms\models\CmsDeal();
     $service->loadDefaultValues();

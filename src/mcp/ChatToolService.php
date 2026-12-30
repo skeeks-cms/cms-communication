@@ -26,6 +26,8 @@ use skeeks\cms\communication\models\CmsCommParticipant;
 use skeeks\cms\communication\send\SendException;
 use skeeks\cms\communication\services\AiActions;
 use skeeks\cms\communication\services\AiMark;
+use skeeks\cms\communication\services\AiChatFiles;
+use skeeks\cms\communication\services\AiRefusal;
 use skeeks\cms\communication\services\CrmRecords;
 use skeeks\cms\communication\services\MessageRecordFactory;
 use skeeks\cms\communication\source\MessageRecordSource;
@@ -165,6 +167,7 @@ class ChatToolService
             'ok' => !$prepared['problems'],
             'chat' => $prepared['chat'] ? ['id' => (int)$prepared['chat']->id, 'title' => $prepared['chat']->asText(), 'channel' => ChatUi::channelName($prepared['chat'])] : null,
             'reply_to_message_id' => $prepared['replyTo'] ? (int)$prepared['replyTo']->id : null,
+            'signed' => $prepared['signed'],
             'preview' => $prepared['preview'],
             'problems' => $prepared['problems'],
         ];
@@ -199,7 +202,7 @@ class ChatToolService
         }
         if (!hash_equals($prepared['token'], $token)) {
             return ['sent' => false, 'state' => 'refused', 'repeated' => false, 'problems' => [['reason' => \skeeks\cms\communication\services\AiSend::REASON_CHANGED,
-                'message' => 'Чат, текст или сообщение, на которое отвечаете, отличаются от проверенных (или check_token от другой проверки).']],
+                'message' => 'Чат, текст, подпись, файлы или сообщение, на которое отвечаете, отличаются от проверенных (или check_token от другой проверки).']],
                 'next' => 'Ничего не отправлено. Повторите cms_comm_chat_reply_check, покажите текст человеку и отправьте с новым check_token.'];
         }
         if (!$confirm) {
@@ -221,7 +224,10 @@ class ChatToolService
                         'request_hash' => $hash,
                     ]);
                     $row->save(false);
-                    $message = BotSend::queue($prepared['chat'], $prepared['text'], ['user' => $this->user, 'replyTo' => $prepared['replyTo']]);
+                    $message = BotSend::queue($prepared['chat'], $prepared['text'], [
+                        'user' => $this->user, 'replyTo' => $prepared['replyTo'], 'sign' => $prepared['signed'],
+                        'files' => array_map(static fn($f) => $f['file'], $prepared['files']), 'caption' => true,
+                    ]);
                     AiMark::apply($message, AiMark::make($this->clientName, (int)$this->user->id));
                     $message->save(false, ['prepared_by', 'prepared_client', 'prepared_user_id', 'prepared_at', 'prepared_edited']);
                     $row->cms_comm_message_id = (int)$message->id;
@@ -410,7 +416,7 @@ class ChatToolService
         return $data;
     }
 
-    /** @return array chat, replyTo, text (as sent, with the signature), preview, token, problems */
+    /** @return array chat, replyTo, text (without the signature), signed, files (AiChatFiles::source()), preview, token, problems */
     private function prepareReply(array $a): array
     {
         $problems = [];
@@ -429,8 +435,14 @@ class ChatToolService
             $problem(self::REASON_NOT_ALLOWED, 'Чат не разрешён настройкой allowedChats (на стенде с копией боевой базы бот пишет только в разрешённые чаты).');
         }
         $text = trim(str_replace(["\r\n", "\r"], "\n", (string)($a['text'] ?? '')));
-        if ($text === '') {
-            $problem(self::REASON_EMPTY, 'Напишите текст ответа.');
+        $files = [];
+        try {
+            $files = (new AiChatFiles($this->user, $this->siteId))->sources($a['file_ids'] ?? []);
+        } catch (AiRefusal $e) {
+            $problem($e->reason, $e->getMessage());
+        }
+        if ($text === '' && empty($a['file_ids'])) {
+            $problem(self::REASON_EMPTY, 'Напишите текст ответа или приложите файл.');
         } elseif (mb_strlen($text) > self::MAX_TEXT) {
             $problem(self::REASON_TOO_LONG, 'Слишком длинный ответ: не больше '.self::MAX_TEXT.' символов.');
         }
@@ -449,16 +461,35 @@ class ChatToolService
             $problem(\skeeks\cms\communication\services\AiSend::REASON_SEND_LIMIT, 'Дневной лимит отправок через API исчерпан: '.$limit.' в день (письма и сообщения чатов вместе).');
         }
         $driver = $chat->connection ? $chat->connection->createDriver(false) : null;
-        $sent = $driver && $driver->signManager ? BotSend::signature($this->user, (string)$driver->signName)."\n".$text : $text;
+        $signed = $driver && $driver->signManager && self::wantsSignature($a);
+        // As BotSend::queue() makes it, a message of files only is signed too.
+        $sent = $signed ? BotSend::signature($this->user, (string)$driver->signName)."\n".$text : $text;
+        $layout = null;
+        if ($files) {
+            $layout = $sent === '' ? 'Только файлы, каждый отдельным сообщением.'
+                : ($driver && BotSend::fitsCaption($sent, $driver) ? 'Текст и первый файл — одним сообщением'.(count($files) > 1 ? ', остальные файлы — следом по одному.' : '.')
+                    : 'Сначала текст, затем файлы отдельными сообщениями: текст длиннее подписи к файлу в этом мессенджере.');
+        }
 
         return [
             'chat' => $chat,
             'replyTo' => $replyTo,
             'text' => $text,
-            'preview' => ['text' => $sent, 'reply_to' => $replyTo ? mb_substr(trim(preg_replace('/\s+/u', ' ', ChatUi::body($replyTo))), 0, 120) : null],
-            'token' => hash('sha256', implode('|', [(int)$this->user->id, (int)$chat->id, $replyTo ? (int)$replyTo->id : 0, $text])),
+            'signed' => $signed,
+            'files' => $files,
+            'preview' => ['text' => $sent, 'from' => $chat->connection ? (string)$chat->connection->name : null,
+                'files' => array_map(static fn($f) => ['id' => $f['id'], 'name' => $f['name'], 'mime' => $f['mime'], 'size' => $f['size']], $files), 'layout' => $layout,
+                'reply_to' => $replyTo ? mb_substr(trim(preg_replace('/\s+/u', ' ', ChatUi::body($replyTo))), 0, 120) : null],
+            'token' => hash('sha256', implode('|', [(int)$this->user->id, (int)$chat->id, $replyTo ? (int)$replyTo->id : 0, (int)$signed,
+                implode(',', array_map(static fn($f) => $f['id'].':'.$f['hash'], $files)), $text])),
             'problems' => $problems,
         ];
+    }
+
+    /** sign=false — from the bot itself (a post of a channel); anything else keeps the signature. */
+    private static function wantsSignature(array $a): bool
+    {
+        return !in_array($a['sign'] ?? true, [false, 0, '0', 'false'], true);
     }
 
     private function visibleChat(int $id): CmsCommConversation

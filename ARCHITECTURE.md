@@ -811,6 +811,15 @@ scope `cms.communication.send` (СМС и звонки), а не новый: н�
 (раньше сообщение чата выглядело как «письмо из недоступного ящика»). Тест
 `tests/chat-mcp-stand.php` (18 проверок).
 
+**Дополнение к 5.6 (30.12.2026, 1.24.0): файлы и отправка без подписи.**
+`cms_comm_chat_reply_check` / `_send` принимают `file_ids` и `sign`; оба
+входят в `check_token`. Сообщение без подписи хранит `sent_by_user_id` и
+отметку ИИ. Подпись к файлу — `BotSend::queue(['caption' => true])` и
+`MessengerDriver::captionLimit()` (по умолчанию 0; Telegram 1024, MAX 4000);
+окно «Чатов» по-прежнему шлёт текст и файлы отдельно. Видео — `sendVideo` в
+Telegram (только MP4) и вложение `video` в MAX. Тест — 31 проверка. Вживую
+не проверено. Нет альбома: несколько картинок уходят отдельными сообщениями.
+
 **5.7 сделан (24.10.2026).** Выпущены `cms-communication` 1.15.0 (вместе с
 коммитом 4C) и новый `skeeks/cms-communication-max` 1.0.0 (репозиторий
 `skeeks-cms/cms-communication-max`, Packagist), выложено на skeeks.com.

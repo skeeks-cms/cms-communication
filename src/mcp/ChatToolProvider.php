@@ -46,23 +46,29 @@ class ChatToolProvider extends Component implements McpToolProviderInterface
                     'max_length' => ['type' => 'integer', 'minimum' => 200, 'maximum' => 10000],
                 ] + $contacts, ['id'])),
             $this->tool('cms_comm_chat_reply_check',
-                'Проверка ответа в чат перед отправкой. Ничего не отправляет. Проверяет: вам можно писать в чат, бот в чате, чат разрешён сайтом, текст не пустой и до 3000 символов, '
+                'Проверка сообщения в чат, группу или канал перед отправкой. Ничего не отправляет. Проверяет: вам можно писать в чат, бот в чате, чат разрешён сайтом, текст до 3000 символов (может быть пустым, если есть файлы), '
                 .'reply_to_message_id из этого чата, отправка через API включена и не исчерпан дневной лимит (общий с письмами). Возвращает preview.text — точно то, что получит клиент '
-                .'(первая строка — ваша подпись «Имя Фамилия (Компания):», её добавит бот; не пишите её сами), problems и check_token. Пример: {"id":1757,"text":"Здравствуйте! …","reply_to_message_id":2401}.',
+                .'(первая строка — ваша подпись «Имя Фамилия (Компания):», её добавит бот; не пишите её сами; с sign=false подписи нет), preview.files и preview.layout — как лягут файлы, problems и check_token. '
+                .'Файлы (file_ids) сначала загрузите через cms_storage_file_upload: до 10 файлов, до 20 МБ каждый; картинки и видео MP4 показываются в чате, остальное — документом. '
+                .'Короткий текст и первый файл уходят одним сообщением (Telegram — до 1024 символов вместе с подписью, MAX — до 4000). '
+                .'Пример: {"id":1757,"text":"Здравствуйте! …","reply_to_message_id":2401}. Пост в канал: {"id":2125,"text":"…","file_ids":[501],"sign":false}.',
                 'cms.communication.write', [$this, 'replyCheck'], $this->object([
                     'id' => ['type' => 'integer', 'description' => 'Чат (cms_comm_chat_list).'],
                     'text' => ['type' => 'string', 'maxLength' => 3000, 'description' => 'Текст ответа, обычный текст без HTML.'],
                     'reply_to_message_id' => ['type' => 'integer', 'description' => 'Сообщение клиента, на которое отвечаете (цитата в мессенджере).'],
-                ], ['id', 'text'])),
+                    'file_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10, 'description' => 'Файлы, картинки и видео: id из cms_storage_file_upload, по порядку отправки.'],
+                    'sign' => ['type' => 'boolean', 'description' => 'false — без подписи сотрудника, от имени бота (посты в каналы). По умолчанию true.'],
+                ], ['id'])),
             $this->tool('cms_comm_chat_reply_send',
-                'Отправить проверенный ответ в чат от бота с вашей подписью. Нужны те же id, text и reply_to_message_id, check_token из cms_comm_chat_reply_check, новый idempotency_key '
-                .'и confirm=true после явного согласия человека на этот текст. Изменённый текст — отказ changed_after_check. Повтор с тем же ключом возвращает прежний результат. '
+                'Отправить проверенное сообщение в чат, группу или канал от бота: с вашей подписью или без неё (sign=false). Нужны те же id, text, reply_to_message_id, file_ids и sign, check_token из cms_comm_chat_reply_check, новый idempotency_key '
+                .'и confirm=true после явного согласия человека на этот текст и файлы. Изменённый текст, файлы или подпись — отказ changed_after_check. Повтор с тем же ключом возвращает прежний результат. '
                 .'Сообщение отмечено «Подготовлено ИИ» с названием OAuth-клиента, видно в «Чатах» и в ленте клиента. state: queued, sending, sent (мессенджер принял), failed, unknown. '
                 .'Статус позже — cms_comm_chat_send_status. Пример: {"id":1757,"text":"…","check_token":"…","idempotency_key":"chat-1757-20261024-1","confirm":true}.',
                 'cms.communication.send', [$this, 'replySend'], $this->object([
                     'id' => ['type' => 'integer'], 'text' => ['type' => 'string'], 'reply_to_message_id' => ['type' => 'integer'],
+                    'file_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'maxItems' => 10], 'sign' => ['type' => 'boolean'],
                     'check_token' => ['type' => 'string'], 'idempotency_key' => ['type' => 'string'],
-                ] + $confirm, ['id', 'text', 'check_token', 'idempotency_key'])),
+                ] + $confirm, ['id', 'check_token', 'idempotency_key'])),
             $this->tool('cms_comm_chat_send_status',
                 'Состояние ответа в чат, отправленного через API: по idempotency_key или cms_comm_message_id. state: queued, sending, sent, failed (с ошибкой), unknown (повторно не отправляется). '
                 .'Пример: {"idempotency_key":"chat-1757-20261024-1"}.',

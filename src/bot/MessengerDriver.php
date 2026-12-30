@@ -126,6 +126,12 @@ abstract class MessengerDriver extends ConnectionDriver
     /** Longest text of one message. */
     abstract public function textLimit(): int;
 
+    /** Longest text a message with a file carries; 0 — the driver sends a text and a file separately. */
+    public function captionLimit(): int
+    {
+        return 0;
+    }
+
     /** Seconds between two messages to one chat (the messenger's limit). */
     abstract public function chatInterval(string $chatType): float;
 

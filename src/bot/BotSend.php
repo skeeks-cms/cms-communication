@@ -33,7 +33,8 @@ class BotSend
 {
     /**
      * @param array $options user (CmsUser — who sends; signs the text), files (SendFile[]),
-     *                       replyTo (CmsCommMessage of the chat), buttons, html, sign (bool, default true)
+     *                       replyTo (CmsCommMessage of the chat), buttons, html, sign (bool, default true),
+     *                       caption (bool, default false: the text goes with the first file as one message when it fits)
      * @throws SendException the message cannot go to this chat
      */
     public static function queue(CmsCommConversation $conversation, string $text, array $options = []): CmsCommMessage
@@ -103,9 +104,14 @@ class BotSend
                 'sent_by_user_id' => $user ? (int)$user->id : null,
                 'reply_to_message_id' => $replyTo && (int)$replyTo->cms_comm_conversation_id === (int)$conversation->id ? (int)$replyTo->id : null,
             ]);
+            $meta = [];
             if (!empty($options['buttons'])) {
-                $message->provider_ref = json_encode(['buttons' => array_values((array)$options['buttons'])], JSON_UNESCAPED_UNICODE);
+                $meta['buttons'] = array_values((array)$options['buttons']);
             }
+            if ($files && !empty($options['caption'])) {
+                $meta['caption'] = 1;
+            }
+            $message->provider_ref = self::encode($meta);
             $message->save(false);
             foreach ($files as $i => $file) {
                 $stored = $file->storageFile ?: MailFiles::storeReceived((string)file_get_contents((string)$file->path), $file->name, $file->type, (int)$conversation->cms_site_id);
@@ -265,14 +271,21 @@ class BotSend
         }
     }
 
-    /** @return BotOutgoing[] text parts, then one message per file */
+    /** Whether a text goes with the first file as one message of this messenger. */
+    public static function fitsCaption(string $text, MessengerDriver $driver): bool
+    {
+        return $text !== '' && mb_strlen($text) <= $driver->captionLimit();
+    }
+
+    /** @return BotOutgoing[] text parts, then one message per file; a caption goes with the first file */
     private static function items(CmsCommMessage $message, MessengerDriver $driver): array
     {
         $chatId = (string)$message->conversation->external_chat_id;
         $items = [];
         $text = (string)$message->body_text;
-        $parts = $text !== '' ? self::split($text, $driver->textLimit()) : [];
         $meta = json_decode((string)$message->provider_ref, true);
+        $caption = is_array($meta) && !empty($meta['caption']) && self::fitsCaption($text, $driver);
+        $parts = $text !== '' && !$caption ? self::split($text, $driver->textLimit()) : [];
         $buttons = is_array($meta) ? (array)($meta['buttons'] ?? []) : [];
         foreach ($parts as $i => $part) {
             $outgoing = new BotOutgoing($chatId);
@@ -291,6 +304,10 @@ class BotSend
             }
             $outgoing = new BotOutgoing($chatId);
             $outgoing->file = SendFile::path((string)$storage->rootSrc, (string)$file->name, $file->mime_type);
+            if ($caption && $file === reset($files)) {
+                $outgoing->text = $text;
+                $outgoing->html = $message->body_html;
+            }
             if (!$parts && $buttons && $file === end($files)) {
                 $outgoing->buttons = $buttons;
             }
